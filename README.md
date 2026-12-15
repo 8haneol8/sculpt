@@ -1,4 +1,3 @@
-[README.md](https://github.com/user-attachments/files/36386562/README.md)
 <p align="center"><img src="docs/screens.png" alt="Sculpt 화면: 운동 기록, 종목 사전, 성장 그래프" width="100%"></p>
 
 <h1 align="center">Sculpt</h1>
