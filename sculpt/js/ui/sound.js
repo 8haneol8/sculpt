@@ -150,12 +150,19 @@ export function prepareSounds(preset = 'melody') {
 }
 
 // 다른 앱 음악과의 관계 (아이폰 사파리 16.4+ Audio Session)
-//   mix  = 'ambient'   : 음악과 같이 울림 (무음 스위치를 켜면 안 들림)   ← 기본
-//   duck = 'transient' : 음악 소리를 잠깐 줄이고 울림 (내비 안내처럼, iOS 버전에 따라 소리가 안 날 수 있음)
-//   solo = 'playback'  : 음악을 멈추고 울림 (무음 스위치와 상관없이 울림)
-const SESSION_TYPE = { mix: 'ambient', duck: 'transient', solo: 'playback' };
+//   mix  = 'ambient'  : 음악과 같이 울림 (무음 스위치를 켜면 안 들림)   ← 기본
+//   solo = 'playback' : 음악을 멈추고 울림 (무음 스위치와 상관없이 울림)
+// 아이폰은 <audio>(미디어 재생)를 음악처럼 취급해서, 홈 화면 앱에서는 다른 음악을 멈춤.
+// 그래서 같이 듣기에서는 <audio>를 아예 쓰지 않고 Web Audio(실시간 합성)로만 울림.
+// ('잠깐 줄이기'는 웹킷이 ambient와 똑같이 처리해서 뺌)
+const SESSION_TYPE = { mix: 'ambient', solo: 'playback' };
 let mixMode = 'mix';
-export function setMixMode(m) { mixMode = SESSION_TYPE[m] ? m : 'mix'; }
+let mediaNeeded = false; // <audio>가 필요한 경우: 멈추기 모드, 휴식 소리 트랙
+export function setMixMode(m, { media = false } = {}) {
+  mixMode = SESSION_TYPE[m] ? m : 'mix';
+  mediaNeeded = mixMode === 'solo' || !!media;
+  setSession();
+}
 function setSession(type) {
   try { if (navigator.audioSession) navigator.audioSession.type = type || SESSION_TYPE[mixMode]; } catch (e) { /* 미지원 */ }
 }
@@ -163,13 +170,16 @@ function setSession(type) {
 // 터치(클릭)할 때마다 불러서 소리 재생 권한을 풀어둠
 export function unlockAudio() {
   setSession();
-  unlockTrack();
-  for (const a of Object.values(players)) {
-    try { if (!a.dataset.unlocked) { a.load(); a.dataset.unlocked = '1'; } } catch (e) { /* 무시 */ }
+  if (mediaNeeded) {
+    unlockTrack();
+    for (const a of Object.values(players)) {
+      try { if (!a.dataset.unlocked) { a.load(); a.dataset.unlocked = '1'; } } catch (e) { /* 무시 */ }
+    }
+    if (Object.keys(players).length) unlocked = true;
   }
-  if (Object.keys(players).length) unlocked = true;
   try {
     const AC = window.AudioContext || window.webkitAudioContext;
+    if (liveCtx && liveCtx.state === 'closed') liveCtx = null;
     if (AC && !liveCtx) liveCtx = new AC();
     if (liveCtx && liveCtx.state === 'suspended') liveCtx.resume();
     if (liveCtx) { // 1샘플 무음 재생으로 실시간 소리도 풀어둠
@@ -185,7 +195,7 @@ export function isUnlocked() { return unlocked; }
 function playLive(kind) {
   try {
     if (!liveCtx || !SOUNDS[kind]) return false;
-    if (liveCtx.state === 'suspended') liveCtx.resume();
+    if (liveCtx.state !== 'running') liveCtx.resume(); // suspended·interrupted(아이폰) 모두
     SOUNDS[kind].play(liveCtx, masterChain(liveCtx), liveCtx.currentTime + 0.03);
     return true;
   } catch (e) { return false; }
@@ -194,6 +204,8 @@ function playLive(kind) {
 let current = null;
 export function playSound(kind) {
   setSession();
+  // 같이 듣기: Web Audio만 사용 (음악을 멈추지 않음)
+  if (mixMode !== 'solo') return playLive(kind);
   if (current) { try { current.pause(); } catch (e) { /* 무시 */ } }
   const a = players[kind];
   if (a) {
@@ -319,4 +331,13 @@ export function stopRestTrack() {
 
 export function trackPlaying() {
   return !!(trackEl && trackUrl && !trackEl.paused);
+}
+
+// 홈 화면 앱이 뒤로 갔다 돌아오면 Web Audio가 멈춰 있을 수 있어 다시 깨움
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && liveCtx && liveCtx.state !== 'running') {
+      try { liveCtx.resume(); } catch (e) { /* 무시 */ }
+    }
+  });
 }

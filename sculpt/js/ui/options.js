@@ -2,6 +2,7 @@
 import { SOUND_PRESETS, SHORTCUT_LINKS } from '../config/routine.js';
 import { getExercise } from '../logic/catalog.js';
 import { doneSets } from '../logic/stats.js';
+import * as Push from './push.js';
 import { STANDALONE, esc, fmtKg, fmtDate } from './common.js';
 import { playTestChime, playTestPreAlert, unlockAudio, runRestShortcut, testRestTrack, stopRestTrack, setMixMode } from './timer.js';
 
@@ -62,12 +63,11 @@ export function render(ctx) {
       <div class="card-title">휴식 끝 알림</div>
       <label class="toggle"><span>소리</span><input type="checkbox" data-toggle="sound" ${s.sound ? 'checked' : ''}><i></i></label>
       ${s.sound ? `<div class="row-label" style="margin-top:8px">듣던 음악은</div>
-      <div class="seg three">
-        <button class="${(s.soundMix || 'mix') === 'mix' ? 'on' : ''}" data-action="sound-mix" data-v="mix">같이 듣기</button>
-        <button class="${s.soundMix === 'duck' ? 'on' : ''}" data-action="sound-mix" data-v="duck">잠깐 줄이기</button>
-        <button class="${s.soundMix === 'solo' ? 'on' : ''}" data-action="sound-mix" data-v="solo">멈추기</button>
+      <div class="seg">
+        <button class="${s.soundMix !== 'solo' ? 'on' : ''}" data-action="sound-mix" data-v="mix">같이 듣기</button>
+        <button class="${s.soundMix === 'solo' ? 'on' : ''}" data-action="sound-mix" data-v="solo">멈추고 울리기</button>
       </div>
-      <p class="hint left">${{ mix: '음악은 그대로 두고 알림음만 겹쳐서 울려요. 아이폰 무음 스위치를 켜면 알림음이 안 들려요.', duck: '내비 안내처럼 음악 소리를 잠깐 줄이고 울려요. 아이폰 버전에 따라 알림음이 안 날 수 있으니 테스트해보세요.', solo: '음악을 멈추고 울려요. 무음 스위치를 켜도 들려요.' }[s.soundMix || 'mix']}</p>` : ''}
+      <p class="hint left">${s.soundMix === 'solo' ? '음악을 멈추고 울려요. 무음 스위치를 켜도 들려요.' : '음악은 그대로 두고 알림음만 겹쳐서 울려요. 아이폰 무음 스위치를 켜면 알림음이 안 들려요.'}</p>` : ''}
       <label class="toggle"><span>화면 깜빡임</span><input type="checkbox" data-toggle="flash" ${s.flash ? 'checked' : ''}><i></i></label>
       <div class="row-label" style="margin-top:8px">끝날 때 소리</div>
       <div class="sound-list">${Object.entries(SOUND_PRESETS).map(([k, v]) => `
@@ -114,6 +114,16 @@ export function render(ctx) {
             </details>`;
         })()}` : ''}
 
+      ${Push.configured() ? `
+      <div class="row-label" style="margin-top:14px">잠금 화면 알림</div>
+      ${!Push.supported() || !Push.installed()
+        ? '<p class="hint left">홈 화면에 추가한 앱에서 켤 수 있어요. 사파리 공유 → 홈 화면에 추가 후, 홈 화면 아이콘으로 열어주세요.</p>'
+        : Push.enabled()
+          ? `<p class="hint left">켜져 있어요. 화면을 잠그거나 다른 앱을 써도 휴식이 끝나면 알림이 와요. 알림음은 음악을 멈추지 않아요.</p>
+             <div class="two-btn"><button class="btn soft" data-action="push-test">10초 테스트</button><button class="btn soft" data-action="push-off">끄기</button></div>
+             <p class="hint left tiny">테스트를 누르고 바로 화면을 잠가보세요. 아이폰 집중 모드가 켜져 있으면 알림이 안 울릴 수 있어요.</p>`
+          : `<p class="hint left">화면을 잠그거나 다른 앱을 쓰면 앱이 멈춰서 소리를 낼 수 없어요. 대신 휴식이 끝날 때 알림을 받아요.</p>
+             <button class="btn primary" data-action="push-on">잠금 화면 알림 켜기</button>`}` : ''}
       <label class="toggle" style="margin-top:10px"><span>휴식 소리 트랙 (실험)</span><input type="checkbox" data-toggle="bgSound" ${s.bgSound ? 'checked' : ''}><i></i></label>
       <p class="hint left">휴식 시간만큼 긴 '무음 + 예고음 + 종료음' 오디오를 재생해요. 화면을 잠그거나 다른 앱을 써도 정확하게 울리고 끌 필요가 없어요. 대신 <b>듣던 음악이 멈춰요.</b> 잠금 화면에서 계속 재생하려면 아이폰이 음악을 멈추는 방식만 허락하기 때문이에요. 음악을 안 들을 때 추천해요.</p>
       ${s.bgSound ? `
@@ -284,7 +294,17 @@ export const actions = {
   },
   'bg-stop'(el, ctx) { stopRestTrack(); ctx.toast('테스트를 멈췄어요'); },
   theme(el, ctx) { ctx.store.saveSettings({ theme: el.dataset.v }); },
-  'sound-mix'(el, ctx) { ctx.store.saveSettings({ soundMix: el.dataset.v }); setMixMode(el.dataset.v); playTestChime(ctx.state.settings.soundPreset || 'melody'); },
+  async 'push-on'(el, ctx) {
+    const r = await Push.enable();
+    ctx.toast(r.ok ? '잠금 화면 알림을 켰어요' : r.why, 4000);
+    ctx.rerender();
+  },
+  async 'push-off'(el, ctx) { await Push.disable(); ctx.toast('잠금 화면 알림을 껐어요'); ctx.rerender(); },
+  async 'push-test'(el, ctx) {
+    const ok = await Push.test(10);
+    ctx.toast(ok ? '10초 뒤 알림이 와요. 지금 화면을 잠가보세요' : '서버에 연결하지 못했어요', 4000);
+  },
+  'sound-mix'(el, ctx) { ctx.store.saveSettings({ soundMix: el.dataset.v }); setMixMode(el.dataset.v, { media: !!ctx.state.settings.bgSound }); unlockAudio(); playTestChime(ctx.state.settings.soundPreset || 'melody'); },
   'min-plate'(el, ctx) { ctx.store.saveSettings({ minPlate: Number(el.dataset.v) }); },
   'export-csv'(el, ctx) {
     const d = new Date();

@@ -16,6 +16,7 @@ import * as RecordEdit from './ui/recordEdit.js';
 import * as ExSettings from './ui/exSettings.js';
 import * as Power from './ui/power.js';
 import * as Guide from './ui/guide.js';
+import * as Push from './ui/push.js';
 import { normalizeRoutine } from './logic/routine.js';
 import { setCustomExercises, setOverrides } from './logic/catalog.js';
 import { normalizeWeek } from './logic/week.js';
@@ -139,8 +140,10 @@ const ctx = {
   },
   startRest(seconds, { label, next }) {
     timer.start(seconds, { label, next, settings: store.state.settings });
+    pushText = ['휴식 끝!', next ? `다음 · ${next}` : '다음 세트를 시작하세요'];
+    Push.schedule(timer.state.endAt, ...pushText);
   },
-  stopRest() { timer.stop(); },
+  stopRest() { timer.stop(); Push.cancel(); },
   flash(title, sub) {
     const f = $('#flash');
     f.innerHTML = `<div class="flash-inner"><div class="flash-title">${esc(title)}</div>${sub ? `<div class="flash-sub">${esc(sub)}</div>` : ''}<div class="flash-tap">화면을 누르면 닫혀요</div></div>`;
@@ -174,6 +177,7 @@ const ctx = {
 // ---------------- 타이머 ----------------
 // 세트 사이 휴식과 별개로 아무 때나 쓰는 타이머 (화면 오른쪽 아래 작은 버튼)
 const QT_LABEL = '__quick__';
+let pushText = ['휴식 끝!', '다음 세트를 시작하세요'];
 const QT_PRESETS = [30, 45, 60, 90, 120, 180, 300];
 function qtHTML() {
   const sec = ctx.ui.qtSecs || 60;
@@ -192,6 +196,8 @@ function qtHTML() {
 }
 const timer = createTimer({
   onTick(left, t) {
+    // 화면을 보고 있으면 끝나기 직전에 푸시를 취소 (앱 소리로 울리니까 중복 방지)
+    if (t.running && Push.isScheduled() && t.endAt - Date.now() <= 2000 && document.visibilityState === 'visible') Push.cancel();
     const bar = $('#timerbar');
     if (!t.running) { bar.classList.remove('on'); document.body.classList.remove('timing'); return; }
     bar.classList.add('on');
@@ -255,7 +261,7 @@ function syncDraftFromStore() {
     if (dirty) return;
     const fresh = store.state.sessions[draft.id];
     if (fresh && fresh.status === 'active') draft = clone(fresh);
-    else if (!fresh || fresh.status === 'done') { draft = null; timer.stop(); }
+    else if (!fresh || fresh.status === 'done') { draft = null; timer.stop(); Push.cancel(); }
   } else {
     const a = activeFromStore();
     if (a) draft = clone(a);
@@ -280,7 +286,7 @@ store.subscribe(() => {
   setBodyweight(store.state.settings.bodyweight);
   const preset = store.state.settings.soundPreset || 'melody';
   if (preset !== lastPreset) { lastPreset = preset; prepareSounds(preset); }
-  setMixMode(store.state.settings.soundMix || 'mix');
+  setMixMode(store.state.settings.soundMix || 'mix', { media: !!store.state.settings.bgSound });
   syncDraftFromStore();
   render(false);
   maybeOnboard();
@@ -320,11 +326,13 @@ const ACTIONS = {
   'qt-start'() {
     unlockAudio();
     timer.start(ctx.ui.qtSecs || 60, { label: QT_LABEL, next: '', settings: store.state.settings });
+    pushText = ['시간 끝!', '타이머가 끝났어요'];
+    Push.schedule(timer.state.endAt, ...pushText);
     ctx.closeModal();
   },
-  'timer-add'() { timer.add(30); },
-  'timer-sub'() { timer.add(-15); },
-  'timer-skip'() { timer.stop(); },
+  'timer-add'() { timer.add(30); if (Push.isScheduled()) Push.schedule(timer.state.endAt, ...pushText); },
+  'timer-sub'() { timer.add(-15); if (Push.isScheduled()) Push.schedule(timer.state.endAt, ...pushText); },
+  'timer-skip'() { timer.stop(); Push.cancel(); },
   'flash-close'() { $('#flash').classList.remove('on'); timer.silence(); },
 };
 
@@ -439,6 +447,8 @@ window.addEventListener('orientationchange', () => setTimeout(repaintBars, 300))
 window.addEventListener('pageshow', () => setTimeout(repaintBars, 50));
 
 document.addEventListener('visibilitychange', () => {
+  // 앱을 벗어나는 순간 휴식 중이면 푸시 예약 (취소됐던 경우 포함)
+  if (document.visibilityState === 'hidden' && timer.state.running && !Push.isScheduled() && Push.enabled()) Push.schedule(timer.state.endAt, ...pushText);
   if (document.visibilityState === 'visible') {
     timer.resync();
     setTimeout(repaintBars, 50);
@@ -466,7 +476,7 @@ window.addEventListener('hashchange', () => { const t = tabFromHash(); if (t !==
 
 ui.tab = tabFromHash();
 applyTheme();
-setMixMode(store.state.settings.soundMix || 'mix');
+setMixMode(store.state.settings.soundMix || 'mix', { media: !!store.state.settings.bgSound });
 prepareSounds(store.state.settings.soundPreset || 'melody');
 render(true);
 store.init();
