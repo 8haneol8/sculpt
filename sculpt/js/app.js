@@ -520,6 +520,18 @@ ctx.recordPick = (exId) => RecordEdit.addPicked(ctx, exId);
 AI.initAI(ctx);
 
 // 배포한 앱: 오프라인에서도 열리도록 서비스 워커 등록 (claude.ai 안에서는 하지 않음)
+// 새 버전을 올리면: 서비스 워커가 새 파일을 받아 교체한 순간 화면을 한 번 새로고침해서 바로 새 버전으로
 if (STANDALONE && 'serviceWorker' in navigator && location.protocol === 'https:') {
-  window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloaded || draft) return; // 운동 중이면 새로고침하지 않음 (다음에 열 때 적용)
+    reloaded = true;
+    location.reload();
+  });
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').then((reg) => {
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    }).catch(() => {});
+  });
 }
