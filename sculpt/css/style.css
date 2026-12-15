@@ -754,3 +754,4 @@ body.timing .quick-timer { opacity: .35; }
 .qt-big { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; margin: 16px 0 14px; }
 .qt-big b { text-align: center; font-family: var(--f-num); font-weight: var(--num-w); font-size: 40px; letter-spacing: -1px; }
 .qt-big .step { padding: 10px 12px; border-radius: var(--r); background: var(--soft); font-weight: 700; font-size: 14px; }
+.text-input.mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-variant-ligatures: none; font-feature-settings: "calt" 0, "liga" 0; letter-spacing: 0; }

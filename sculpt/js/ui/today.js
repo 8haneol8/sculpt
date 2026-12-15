@@ -667,8 +667,6 @@ export const actions = {
     const nextName = nxt ? getExercise(session.entries[nxt.id].ex).name : '';
     if (nxt) {
       ctx.startRest(secs, { label: ex.name, next: nextName });
-      const st = ctx.state.settings;
-      if (st.iosTimer) runRestShortcut(st, secs);
     }
     if (adjMsg) ctx.toast(adjMsg, 3200);
     else if (!nxt) ctx.toast('모든 세트 완료! 아래에서 운동 완료를 눌러주세요');

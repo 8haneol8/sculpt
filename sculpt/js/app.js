@@ -17,10 +17,11 @@ import * as ExSettings from './ui/exSettings.js';
 import * as Power from './ui/power.js';
 import * as Guide from './ui/guide.js';
 import * as Push from './ui/push.js';
+import * as Ntfy from './ui/ntfy.js';
 import { normalizeRoutine } from './logic/routine.js';
 import { setCustomExercises, setOverrides } from './logic/catalog.js';
 import { normalizeWeek } from './logic/week.js';
-import { createTimer, unlockAudio, keepAwake, prepareSounds, setMixMode } from './ui/timer.js';
+import { createTimer, unlockAudio, keepAwake, prepareSounds, setMixMode, runRestShortcut } from './ui/timer.js';
 import { setBodyweight } from './logic/stats.js';
 import { esc, fmtClock, STANDALONE } from './ui/common.js';
 
@@ -139,11 +140,9 @@ const ctx = {
     t._h = setTimeout(() => t.classList.remove('show'), ms);
   },
   startRest(seconds, { label, next }) {
-    timer.start(seconds, { label, next, settings: store.state.settings });
-    pushText = ['휴식 끝!', next ? `다음 · ${next}` : '다음 세트를 시작하세요'];
-    Push.schedule(timer.state.endAt, ...pushText);
+    startAnyTimer(seconds, { label, next }, ['휴식 끝!', next ? `다음 · ${next}` : '다음 세트를 시작하세요']);
   },
-  stopRest() { timer.stop(); Push.cancel(); },
+  stopRest() { timer.stop(); remote.cancel(); },
   flash(title, sub) {
     const f = $('#flash');
     f.innerHTML = `<div class="flash-inner"><div class="flash-title">${esc(title)}</div>${sub ? `<div class="flash-sub">${esc(sub)}</div>` : ''}<div class="flash-tap">화면을 누르면 닫혀요</div></div>`;
@@ -178,6 +177,44 @@ const ctx = {
 // 세트 사이 휴식과 별개로 아무 때나 쓰는 타이머 (화면 오른쪽 아래 작은 버튼)
 const QT_LABEL = '__quick__';
 let pushText = ['휴식 끝!', '다음 세트를 시작하세요'];
+
+// 휴식·타이머 시작: 아이폰 단축어 타이머를 쓰면 그쪽만 울리고 앱 타이머는 조용히 남은 시간만 표시
+const iosOn = () => !!store.state.settings.iosTimer;
+// 앱 밖에서도 울리는 알림: ntfy가 켜져 있으면 ntfy, 아니면 내 푸시 서버
+const ntfyOn = () => Ntfy.settingsOf(store.state.settings).on;
+const remote = {
+  schedule(at) { return ntfyOn() ? Ntfy.schedule(store.state.settings, at, ...pushText) : Push.schedule(at, ...pushText); },
+  cancel() { Ntfy.cancel(store.state.settings); Push.cancel(); },
+  isScheduled() { return Ntfy.isScheduled() || Push.isScheduled(); },
+  enabled() { return ntfyOn() || Push.enabled(); },
+};
+function startAnyTimer(seconds, { label = '', next = '' } = {}, text) {
+  const st = store.state.settings;
+  timer.start(seconds, { label, next, settings: st, silent: iosOn() });
+  pushText = text;
+  if (!iosOn()) remote.schedule(timer.state.endAt);
+  else runRestShortcut(st, seconds);
+}
+// −15 / +30: 앱 타이머를 바꾸고, 아이폰 타이머도 남은 시간으로 다시 맞춤
+function adjustTimer(delta) {
+  timer.add(delta);
+  const t = timer.state;
+  if (!t.running) return;
+  if (t.silent) {
+    const st = store.state.settings;
+    if (st.iosMode === 'notify') { ctx.toast('알림 2번 방식은 시간을 바꿀 수 없어요. 앱 표시만 바뀌어요', 3500); return; }
+    const left = Math.max(1, Math.round((t.endAt - Date.now()) / 1000));
+    runRestShortcut(st, left);
+  } else if (remote.isScheduled()) remote.schedule(t.endAt);
+}
+function skipTimer() {
+  const wasIos = timer.state.running && timer.state.silent;
+  timer.stop();
+  remote.cancel();
+  const st = store.state.settings;
+  if (!wasIos || st.iosMode === 'notify') return;
+  runRestShortcut(st, 0);
+}
 const QT_PRESETS = [30, 45, 60, 90, 120, 180, 300];
 function qtHTML() {
   const sec = ctx.ui.qtSecs || 60;
@@ -197,19 +234,20 @@ function qtHTML() {
 const timer = createTimer({
   onTick(left, t) {
     // 화면을 보고 있으면 끝나기 직전에 푸시를 취소 (앱 소리로 울리니까 중복 방지)
-    if (t.running && Push.isScheduled() && t.endAt - Date.now() <= 2000 && document.visibilityState === 'visible') Push.cancel();
+    if (t.running && remote.isScheduled() && t.endAt - Date.now() <= 2000 && document.visibilityState === 'visible') remote.cancel();
     const bar = $('#timerbar');
     if (!t.running) { bar.classList.remove('on'); document.body.classList.remove('timing'); return; }
     bar.classList.add('on');
     document.body.classList.add('timing');
     const pct = t.total ? Math.max(0, Math.min(100, (left / t.total) * 100)) : 0;
     bar.querySelector('.tb-time').textContent = fmtClock(left);
-    bar.querySelector('.tb-next').textContent = t.next ? `다음 · ${t.next}` : t.label === QT_LABEL ? '타이머' : '휴식 중';
+    bar.querySelector('.tb-next').textContent = (t.next ? `다음 · ${t.next}` : t.label === QT_LABEL ? '타이머' : '휴식 중') + (t.silent ? ' · 아이폰 타이머' : '');
     bar.querySelector('.tb-fill').style.width = pct + '%';
   },
   onFinish(t) {
     $('#timerbar').classList.remove('on');
     document.body.classList.remove('timing');
+    if (t.silent) return; // 아이폰 타이머가 울림
     const title = t.label === QT_LABEL ? '시간 끝!' : '휴식 끝!';
     if (store.state.settings.flash) ctx.flash(title, t.next ? `다음 · ${t.next}` : '');
     else ctx.toast(title);
@@ -261,7 +299,7 @@ function syncDraftFromStore() {
     if (dirty) return;
     const fresh = store.state.sessions[draft.id];
     if (fresh && fresh.status === 'active') draft = clone(fresh);
-    else if (!fresh || fresh.status === 'done') { draft = null; timer.stop(); Push.cancel(); }
+    else if (!fresh || fresh.status === 'done') { draft = null; timer.stop(); remote.cancel(); }
   } else {
     const a = activeFromStore();
     if (a) draft = clone(a);
@@ -325,14 +363,12 @@ const ACTIONS = {
   'qt-step'(el) { ctx.ui.qtSecs = Math.max(5, Math.min(3600, (ctx.ui.qtSecs || 60) + Number(el.dataset.d))); ctx.openModal(qtHTML()); },
   'qt-start'() {
     unlockAudio();
-    timer.start(ctx.ui.qtSecs || 60, { label: QT_LABEL, next: '', settings: store.state.settings });
-    pushText = ['시간 끝!', '타이머가 끝났어요'];
-    Push.schedule(timer.state.endAt, ...pushText);
     ctx.closeModal();
+    startAnyTimer(ctx.ui.qtSecs || 60, { label: QT_LABEL }, ['시간 끝!', '타이머가 끝났어요']);
   },
-  'timer-add'() { timer.add(30); if (Push.isScheduled()) Push.schedule(timer.state.endAt, ...pushText); },
-  'timer-sub'() { timer.add(-15); if (Push.isScheduled()) Push.schedule(timer.state.endAt, ...pushText); },
-  'timer-skip'() { timer.stop(); Push.cancel(); },
+  'timer-add'() { adjustTimer(30); },
+  'timer-sub'() { adjustTimer(-15); },
+  'timer-skip'() { skipTimer(); },
   'flash-close'() { $('#flash').classList.remove('on'); timer.silence(); },
 };
 
@@ -448,7 +484,7 @@ window.addEventListener('pageshow', () => setTimeout(repaintBars, 50));
 
 document.addEventListener('visibilitychange', () => {
   // 앱을 벗어나는 순간 휴식 중이면 푸시 예약 (취소됐던 경우 포함)
-  if (document.visibilityState === 'hidden' && timer.state.running && !Push.isScheduled() && Push.enabled()) Push.schedule(timer.state.endAt, ...pushText);
+  if (document.visibilityState === 'hidden' && timer.state.running && !timer.state.silent && !remote.isScheduled() && remote.enabled()) remote.schedule(timer.state.endAt);
   if (document.visibilityState === 'visible') {
     timer.resync();
     setTimeout(repaintBars, 50);

@@ -3,6 +3,7 @@ import { SOUND_PRESETS, SHORTCUT_LINKS } from '../config/routine.js';
 import { getExercise } from '../logic/catalog.js';
 import { doneSets } from '../logic/stats.js';
 import * as Push from './push.js';
+import * as Ntfy from './ntfy.js';
 import { STANDALONE, esc, fmtKg, fmtDate } from './common.js';
 import { playTestChime, playTestPreAlert, unlockAudio, runRestShortcut, testRestTrack, stopRestTrack, setMixMode } from './timer.js';
 
@@ -95,9 +96,9 @@ export function render(ctx) {
         </div>
         <p class="hint left">${s.iosMode === 'notify'
           ? `${Number(s.preAlert) ? `끝나기 ${Number(s.preAlert)}초 전과 ` : ''}끝날 때 알림이 한 번씩 와요. 끌 필요가 없고, 듣던 음악도 안 멈춰요. 단축어가 뒤에서 끝까지 기다려주는지 테스트로 확인해주세요.`
-          : '시계 앱 타이머가 휴식 시간만큼 켜져요. 정확하고 워치로도 오지만, 울리면 손으로 꺼야 해요.'}</p>
+          : '시계 앱 타이머가 휴식 시간만큼 켜지고, 앱 타이머는 소리 없이 남은 시간만 보여줘요. 아래 바의 −15·+30·건너뛰기를 누르면 아이폰 타이머도 다시 맞춰요. 단축어를 실행할 때마다 단축어 앱이 잠깐 열리는 건 아이폰 제한이라 피할 수 없어요. 왼쪽 위 ◀를 누르면 바로 돌아와요.'}</p>
         ${(() => {
-          const mode = s.iosMode === 'notify' ? 'notify' : 'timer';
+          const mode = s.iosMode === 'notify' ? 'notify' : 'timer'; // 뒷면 탭도 시계 타이머 단축어 이름을 씀
           const nameKey = mode === 'notify' ? 'iosNotifyName' : 'iosTimerName';
           const linkKey = mode === 'notify' ? 'shortcutLinkNotify' : 'shortcutLinkTimer';
           const link = s[linkKey] || SHORTCUT_LINKS[mode];
@@ -114,6 +115,15 @@ export function render(ctx) {
             </details>`;
         })()}` : ''}
 
+      <div class="row-label" style="margin-top:14px">잠금 화면 알림 (ntfy 앱)</div>
+      ${(() => {
+        const n = Ntfy.settingsOf(s);
+        if (!n.on) return `<p class="hint left">화면을 잠그거나 다른 앱을 쓰면 앱이 멈춰서 소리를 낼 수 없어요. 무료 앱 <b>ntfy</b>를 설치하면 휴식이 끝날 때 알림이 한 번 와요. 음악은 안 끊기고 끌 필요도 없어요.</p>
+          <button class="btn primary" data-action="ntfy-on">ntfy 알림 켜기</button>`;
+        return `<p class="hint left">켜져 있어요. 휴식이 끝나면 ntfy 앱으로 알림이 와요. 앱을 보고 있으면 앱 소리로 대신 울려요.${s.iosTimer ? ' <b>지금은 아이폰 단축어 알림이 켜져 있어서 그쪽이 먼저예요.</b> 단축어 알림을 끄면 ntfy로 와요.' : ''}</p>
+          <div class="two-btn"><button class="btn soft" data-action="ntfy-guide">설정 방법</button><button class="btn soft" data-action="ntfy-test">12초 테스트</button></div>
+          <button class="btn text small" data-action="ntfy-off">ntfy 알림 끄기</button>`;
+      })()}
       ${Push.configured() ? `
       <div class="row-label" style="margin-top:14px">잠금 화면 알림</div>
       ${!Push.supported() || !Push.installed()
@@ -277,8 +287,9 @@ export const actions = {
         <li><b>완료</b> 후 여기로 돌아와 <b>10초 테스트</b>를 누르고, 바로 다른 앱으로 넘어가 보세요. 알림이 오면 성공이에요.</li>` : `
         <li>아이폰 <b>단축어</b> 앱을 열고 오른쪽 위 <b>+</b>를 눌러요.</li>
         <li>맨 위 이름을 눌러 <b>${esc(name)}</b>로 바꿔요. 띄어쓰기까지 똑같아야 해요.</li>
-        <li><b>동작 추가</b> → 검색창에 <b>타이머 시작</b> → 시계 앱의 '타이머 시작'을 눌러요.</li>
-        <li>동작 안의 시간 숫자를 눌러 <b>단축어 입력</b>을 고르고, 단위를 <b>초</b>로 바꿔요.</li>
+        <li><b>동작 추가</b> → 검색창에 <b>타이머</b> → 시계 앱의 <b>타이머 취소</b>를 넣어요. (−15·+30·건너뛰기 때 이전 타이머를 지우는 용도)</li>
+        <li><b>만약</b> 동작을 넣고 조건을 <b>단축어 입력</b> · <b>다음보다 큼</b> · <b>0</b>으로 해요.</li>
+        <li>만약 안쪽에 <b>타이머 시작</b>을 넣고, 시간 숫자를 눌러 <b>단축어 입력</b>을 고른 뒤 단위를 <b>초</b>로 바꿔요.</li>
         <li><b>완료</b>를 누르면 끝이에요. 여기로 돌아와 <b>10초 테스트</b>를 눌러보세요.</li>`;
     ctx.openModal(`
       <div class="modal-title">'${esc(name)}' 단축어 만들기</div>
@@ -294,6 +305,42 @@ export const actions = {
   },
   'bg-stop'(el, ctx) { stopRestTrack(); ctx.toast('테스트를 멈췄어요'); },
   theme(el, ctx) { ctx.store.saveSettings({ theme: el.dataset.v }); },
+  'ntfy-on'(el, ctx) {
+    const cur = Ntfy.settingsOf(ctx.state.settings);
+    ctx.store.saveSettings({ ntfy: { on: true, topic: cur.topic || Ntfy.newTopic(), server: cur.server } });
+    setTimeout(() => actions['ntfy-guide'](el, ctx), 50);
+  },
+  'ntfy-off'(el, ctx) {
+    Ntfy.cancel(ctx.state.settings);
+    const cur = Ntfy.settingsOf(ctx.state.settings);
+    ctx.store.saveSettings({ ntfy: { on: false, topic: cur.topic, server: cur.server } });
+    ctx.toast('ntfy 알림을 껐어요');
+  },
+  'ntfy-guide'(el, ctx) {
+    const n = Ntfy.settingsOf(ctx.state.settings);
+    ctx.openModal(`
+      <div class="modal-title">ntfy 알림 설정</div>
+      <ol class="tips">
+        <li>App Store에서 <b>ntfy</b>를 검색해 설치하고 열어요.</li>
+        <li>오른쪽 위 <b>+</b>를 누르고, Topic name에 아래 <b>내 채널 이름</b>을 붙여넣어요. 서버는 기본(ntfy.sh) 그대로 두고 <b>Subscribe</b>를 눌러요.</li>
+        <li>알림 허용을 물으면 <b>허용</b>을 눌러요.</li>
+        <li>여기로 돌아와 <b>12초 테스트</b>를 누르고 바로 화면을 잠가보세요. 알림이 오면 끝이에요.</li>
+      </ol>
+      <div class="row-label">내 채널 이름</div>
+      <div class="inline-add"><input class="text-input mono" readonly value="${esc(n.topic)}" id="ntfy-topic"><button class="btn soft small" data-action="ntfy-copy">복사</button></div>
+      <p class="hint left tiny">이 이름을 아는 사람은 내 알림을 볼 수 있어요. 알림에는 "휴식 끝"과 다음 종목 이름만 담겨요. 다른 사람에게 알려주지 마세요.</p>
+      <button class="btn primary" data-action="ntfy-test">12초 테스트</button>
+      <button class="btn text" data-action="close-modal">닫기</button>`);
+  },
+  async 'ntfy-copy'(el, ctx) {
+    const v = Ntfy.settingsOf(ctx.state.settings).topic;
+    try { await navigator.clipboard.writeText(v); ctx.toast('복사했어요'); }
+    catch (e) { const i = document.getElementById('ntfy-topic'); if (i) i.select(); ctx.toast('길게 눌러 복사해주세요'); }
+  },
+  async 'ntfy-test'(el, ctx) {
+    const ok = await Ntfy.test(ctx.state.settings);
+    ctx.toast(ok ? '12초 뒤 알림이 와요. 지금 화면을 잠가보세요' : 'ntfy 서버에 연결하지 못했어요', 4000);
+  },
   async 'push-on'(el, ctx) {
     const r = await Push.enable();
     ctx.toast(r.ok ? '잠금 화면 알림을 켰어요' : r.why, 4000);

@@ -32,7 +32,9 @@ export function runShortcut(name, text) {
 // 설정에 맞춰 휴식 알림용 단축어 실행
 // - timer: 입력 "180" → 시계 타이머 180초
 // - notify: 입력 "165/15" → 165초 대기 후 알림, 15초 대기 후 알림
+// seconds = 0 → 아이폰 타이머 취소 (단축어에 '타이머 취소'가 있어야 함)
 export function runRestShortcut(settings, seconds) {
+  if (seconds === 0 && settings.iosMode !== 'notify') return runShortcut(settings.iosTimerName || '휴식타이머', 0);
   const secs = Math.max(1, Math.round(seconds));
   if (settings.iosMode === 'notify') {
     const pre = Number(settings.preAlert ?? 10) || 0;
@@ -81,7 +83,8 @@ export async function keepAwake(on) {
 
 // ---------- 타이머 ----------
 export function createTimer({ onTick, onFinish }) {
-  const t = { endAt: 0, total: 0, label: '', next: '', running: false, interval: null, settings: {}, preFired: false, track: false };
+  // silent: 아이폰 타이머(단축어)가 대신 울릴 때 → 앱은 남은 시간만 보여주고 소리·알림 없음
+  const t = { endAt: 0, total: 0, label: '', next: '', running: false, interval: null, settings: {}, preFired: false, track: false, silent: false };
 
   function startTrack(seconds) {
     t.track = soundOn() && !!t.settings.bgSound && startRestTrack(seconds, {
@@ -91,7 +94,7 @@ export function createTimer({ onTick, onFinish }) {
     });
   }
 
-  function soundOn() { return t.settings && t.settings.sound !== false; }
+  function soundOn() { return !t.silent && t.settings && t.settings.sound !== false; }
 
   function tick() {
     if (!t.running) return;
@@ -116,7 +119,8 @@ export function createTimer({ onTick, onFinish }) {
 
   return {
     get state() { return t; },
-    start(seconds, { label = '', next = '', settings = {} } = {}) {
+    start(seconds, { label = '', next = '', settings = {}, silent = false } = {}) {
+      t.silent = !!silent;
       t.total = seconds;
       t.endAt = Date.now() + seconds * 1000;
       t.label = label;
