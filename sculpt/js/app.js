@@ -21,7 +21,7 @@ import * as Ntfy from './ui/ntfy.js';
 import { normalizeRoutine } from './logic/routine.js';
 import { setCustomExercises, setOverrides } from './logic/catalog.js';
 import { normalizeWeek } from './logic/week.js';
-import { createTimer, unlockAudio, keepAwake, prepareSounds, setMixMode, runRestShortcut } from './ui/timer.js';
+import { createTimer, unlockAudio, audioReady, keepAwake, prepareSounds, setMixMode, runRestShortcut } from './ui/timer.js';
 import { setBodyweight } from './logic/stats.js';
 import { esc, fmtClock, STANDALONE } from './ui/common.js';
 
@@ -234,7 +234,7 @@ function qtHTML() {
 const timer = createTimer({
   onTick(left, t) {
     // 화면을 보고 있으면 끝나기 직전에 푸시를 취소 (앱 소리로 울리니까 중복 방지)
-    if (t.running && remote.isScheduled() && t.endAt - Date.now() <= 2000 && document.visibilityState === 'visible') remote.cancel();
+    if (t.running && remote.isScheduled() && t.endAt - Date.now() <= (ntfyOn() ? Ntfy.cancelBefore(store.state.settings) : 2000) && document.visibilityState === 'visible') remote.cancel();
     const bar = $('#timerbar');
     if (!t.running) { bar.classList.remove('on'); document.body.classList.remove('timing'); return; }
     bar.classList.add('on');
@@ -488,6 +488,11 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     timer.resync();
     setTimeout(repaintBars, 50);
+    // 돌아왔는데 아이폰이 소리를 막아둔 상태면, 한 번 터치해 달라고 알려줌 (터치 순간에 다시 풀림)
+    const st = store.state.settings;
+    if (timer.state.running && !timer.state.silent && st.sound !== false && st.soundMix !== 'solo') {
+      setTimeout(() => { if (timer.state.running && document.visibilityState === 'visible' && !audioReady()) ctx.toast('화면을 한 번 눌러주면 끝날 때 소리가 나요', 3500); }, 1200);
+    }
     if (draft) keepAwake(true).then((ok) => { if (!ok && !ui.awakeFailed) { ui.awakeFailed = true; render(false); } });
   }
 });

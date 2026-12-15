@@ -121,7 +121,10 @@ export function render(ctx) {
         if (!n.on) return `<p class="hint left">화면을 잠그거나 다른 앱을 쓰면 앱이 멈춰서 소리를 낼 수 없어요. 무료 앱 <b>ntfy</b>를 설치하면 휴식이 끝날 때 알림이 한 번 와요. 음악은 안 끊기고 끌 필요도 없어요.</p>
           <button class="btn primary" data-action="ntfy-on">ntfy 알림 켜기</button>`;
         return `<p class="hint left">켜져 있어요. 휴식이 끝나면 ntfy 앱으로 알림이 와요. 앱을 보고 있으면 앱 소리로 대신 울려요.${s.iosTimer ? ' <b>지금은 아이폰 단축어 알림이 켜져 있어서 그쪽이 먼저예요.</b> 단축어 알림을 끄면 ntfy로 와요.' : ''}</p>
-          <div class="two-btn"><button class="btn soft" data-action="ntfy-guide">설정 방법</button><button class="btn soft" data-action="ntfy-test">12초 테스트</button></div>
+          <div class="row-label">알림 앞당기기</div>
+          <div class="seg">${[0, 3, 5, 7].map((k) => `<button class="${n.lead === k ? 'on' : ''}" data-action="ntfy-lead" data-v="${k}">${k ? k + '초' : '안 함'}</button>`).join('')}</div>
+          <p class="hint left tiny">ntfy 서버는 예약 알림을 10초마다 한 번씩 보내서 0~10초 늦게 와요. 앞당긴 만큼 일찍 보내서 제시간 근처에 오게 해요. 늦으면 늘리고, 너무 이르면 줄여요.</p>
+          <div class="two-btn"><button class="btn soft" data-action="ntfy-guide">설정 방법</button><button class="btn soft" data-action="ntfy-test">15초 테스트</button></div>
           <button class="btn text small" data-action="ntfy-off">ntfy 알림 끄기</button>`;
       })()}
       ${Push.configured() ? `
@@ -307,14 +310,18 @@ export const actions = {
   theme(el, ctx) { ctx.store.saveSettings({ theme: el.dataset.v }); },
   'ntfy-on'(el, ctx) {
     const cur = Ntfy.settingsOf(ctx.state.settings);
-    ctx.store.saveSettings({ ntfy: { on: true, topic: cur.topic || Ntfy.newTopic(), server: cur.server } });
+    ctx.store.saveSettings({ ntfy: { on: true, topic: cur.topic || Ntfy.newTopic(), server: cur.server, lead: cur.lead } });
     setTimeout(() => actions['ntfy-guide'](el, ctx), 50);
   },
   'ntfy-off'(el, ctx) {
     Ntfy.cancel(ctx.state.settings);
     const cur = Ntfy.settingsOf(ctx.state.settings);
-    ctx.store.saveSettings({ ntfy: { on: false, topic: cur.topic, server: cur.server } });
+    ctx.store.saveSettings({ ntfy: { on: false, topic: cur.topic, server: cur.server, lead: cur.lead } });
     ctx.toast('ntfy 알림을 껐어요');
+  },
+  'ntfy-lead'(el, ctx) {
+    const cur = Ntfy.settingsOf(ctx.state.settings);
+    ctx.store.saveSettings({ ntfy: { on: cur.on, topic: cur.topic, server: cur.server, lead: Number(el.dataset.v) } });
   },
   'ntfy-guide'(el, ctx) {
     const n = Ntfy.settingsOf(ctx.state.settings);
@@ -324,12 +331,12 @@ export const actions = {
         <li>App Store에서 <b>ntfy</b>를 검색해 설치하고 열어요.</li>
         <li>오른쪽 위 <b>+</b>를 누르고, Topic name에 아래 <b>내 채널 이름</b>을 붙여넣어요. 서버는 기본(ntfy.sh) 그대로 두고 <b>Subscribe</b>를 눌러요.</li>
         <li>알림 허용을 물으면 <b>허용</b>을 눌러요.</li>
-        <li>여기로 돌아와 <b>12초 테스트</b>를 누르고 바로 화면을 잠가보세요. 알림이 오면 끝이에요.</li>
+        <li>여기로 돌아와 <b>15초 테스트</b>를 누르고 바로 화면을 잠가보세요. 알림이 오면 끝이에요.</li>
       </ol>
       <div class="row-label">내 채널 이름</div>
       <div class="inline-add"><input class="text-input mono" readonly value="${esc(n.topic)}" id="ntfy-topic"><button class="btn soft small" data-action="ntfy-copy">복사</button></div>
       <p class="hint left tiny">이 이름을 아는 사람은 내 알림을 볼 수 있어요. 알림에는 "휴식 끝"과 다음 종목 이름만 담겨요. 다른 사람에게 알려주지 마세요.</p>
-      <button class="btn primary" data-action="ntfy-test">12초 테스트</button>
+      <button class="btn primary" data-action="ntfy-test">15초 테스트</button>
       <button class="btn text" data-action="close-modal">닫기</button>`);
   },
   async 'ntfy-copy'(el, ctx) {
@@ -339,7 +346,7 @@ export const actions = {
   },
   async 'ntfy-test'(el, ctx) {
     const ok = await Ntfy.test(ctx.state.settings);
-    ctx.toast(ok ? '12초 뒤 알림이 와요. 지금 화면을 잠가보세요' : 'ntfy 서버에 연결하지 못했어요', 4000);
+    ctx.toast(ok ? '15초 뒤쯤 알림이 와요. 지금 화면을 잠가보세요' : 'ntfy 서버에 연결하지 못했어요', 4000);
   },
   async 'push-on'(el, ctx) {
     const r = await Push.enable();

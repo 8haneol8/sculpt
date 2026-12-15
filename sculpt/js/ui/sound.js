@@ -31,35 +31,35 @@ function bell(c, d, t, f, vol = 0.45, dur = 1.4) {
 }
 
 const SOUNDS = {
-  // 산뜻한 선율: 솔-도-미-솔, 미-솔-도~ 두 번
+  // 산뜻한 선율: 솔-도-미-솔, 미-솔-도~ 두 번 (약 2.4초)
   melody: {
-    len: 3.6,
+    len: 2.5,
     play(c, d, t) {
-      const phrase = [['G5', 0], ['C6', 0.14], ['E6', 0.28], ['G6', 0.42], ['E6', 0.7], ['G6', 0.84], ['C7', 0.98, 0.9]];
+      const phrase = [['G5', 0], ['C6', 0.1], ['E6', 0.2], ['G6', 0.3], ['E6', 0.5], ['G6', 0.6], ['C7', 0.7, 0.65]];
       const out = [];
-      [0, 1.7].forEach((off, k) => {
-        for (const [n, at, dur] of phrase) out.push(...marimba(c, d, t + off + at, N[n], k ? 0.42 : 0.55, dur || 0.45));
+      [0, 1.1].forEach((off, k) => {
+        for (const [n, at, dur] of phrase) out.push(...marimba(c, d, t + off + at, N[n], k ? 0.42 : 0.55, dur || 0.32));
       });
       return out;
     },
   },
-  // 맑은 종소리: 도-미-솔-높은 도
+  // 맑은 종소리: 도-미-솔-높은 도 (약 2.3초)
   bell: {
-    len: 3.6,
+    len: 2.4,
     play(c, d, t) {
-      return [...bell(c, d, t, N.C6), ...bell(c, d, t + 0.45, N.E6), ...bell(c, d, t + 0.9, N.G6), ...bell(c, d, t + 1.45, N.C7, 0.5, 1.8)];
+      return [...bell(c, d, t, N.C6, 0.45, 0.95), ...bell(c, d, t + 0.3, N.E6, 0.45, 0.95), ...bell(c, d, t + 0.6, N.G6, 0.45, 0.95), ...bell(c, d, t + 0.97, N.C7, 0.5, 1.25)];
     },
   },
-  // 또렷한 띠리링: 빠르게 올라가는 소리 3번
+  // 또렷한 띠리링: 빠르게 올라가는 소리 3번 (약 2.2초)
   bright: {
-    len: 3.4,
+    len: 2.3,
     play(c, d, t) {
       const notes = [N.C6, N.E6, N.G6, N.C7];
       const out = [];
       for (let rep = 0; rep < 3; rep++) {
         notes.forEach((f, k) => {
-          const at = t + rep * 1.0 + k * 0.11;
-          const dur = k === notes.length - 1 ? 0.42 : 0.12;
+          const at = t + rep * 0.68 + k * 0.1;
+          const dur = k === notes.length - 1 ? 0.34 : 0.1;
           out.push(voice(c, d, at, f, dur, 'square', 0.3), voice(c, d, at, f * 2, dur, 'triangle', 0.2));
         });
       }
@@ -167,6 +167,53 @@ function setSession(type) {
   try { if (navigator.audioSession) navigator.audioSession.type = type || SESSION_TYPE[mixMode]; } catch (e) { /* 미지원 */ }
 }
 
+// ---------- 실시간 소리(Web Audio) 상태 관리 ----------
+// 아이폰은 앱이 뒤로 갔다 오거나 알림이 오면 Web Audio를 'interrupted'(중단) 상태로 두고
+// 한동안 풀어주지 않을 때가 있음. 이 상태에서 소리를 예약하면 재생되지 않고 쌓였다가,
+// 나중에 상태가 풀리는 순간(예: 알림센터에서 알림을 지울 때) 한꺼번에 울림.
+// → 터치할 때마다 멈춘 상태면 깨우거나 새로 만들고, 울릴 때 멈춰 있으면 깨운 뒤에만 울림.
+const AC = typeof window !== 'undefined' ? (window.AudioContext || window.webkitAudioContext) : null;
+function freshCtx() {
+  if (!AC) return null;
+  const old = liveCtx;
+  try { liveCtx = new AC(); } catch (e) { return old; }
+  if (old && old !== liveCtx) { try { old.close(); } catch (e) { /* 무시 */ } }
+  watchCtx(liveCtx);
+  return liveCtx;
+}
+function watchCtx(c) {
+  try {
+    c.onstatechange = () => {
+      if (c !== liveCtx) return;
+      // 보고 있는 중에 멈추면 잠깐 뒤 다시 깨워봄
+      if (c.state !== 'running' && c.state !== 'closed' && document.visibilityState === 'visible') setTimeout(() => wake(false), 400);
+    };
+  } catch (e) { /* 무시 */ }
+}
+function silentTick(c) { // 1샘플 무음 재생 (터치 순간에 하면 이후 재생이 풀림)
+  try {
+    const b = c.createBuffer(1, 1, 22050);
+    const src = c.createBufferSource();
+    src.buffer = b; src.connect(c.destination); src.start(0);
+  } catch (e) { /* 무시 */ }
+}
+// byTouch: 터치 순간이면 true (아이폰은 터치 순간에만 확실히 깨울 수 있음)
+function wake(byTouch) {
+  if (!AC) return;
+  if (!liveCtx || liveCtx.state === 'closed') { freshCtx(); }
+  else if (liveCtx.state !== 'running') {
+    const st = liveCtx.state;
+    try { const p = liveCtx.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* 무시 */ }
+    // suspended가 아니면(아이폰 interrupted) 이어 쓰지 말고 새로 만듦
+    if (st !== 'suspended' && byTouch) freshCtx();
+  }
+  if (liveCtx) {
+    if (liveCtx.state !== 'running') { try { const p = liveCtx.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* 무시 */ } }
+    silentTick(liveCtx);
+  }
+}
+export function audioReady() { return !!liveCtx && liveCtx.state === 'running'; }
+
 // 터치(클릭)할 때마다 불러서 소리 재생 권한을 풀어둠
 export function unlockAudio() {
   setSession();
@@ -177,28 +224,31 @@ export function unlockAudio() {
     }
     if (Object.keys(players).length) unlocked = true;
   }
-  try {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (liveCtx && liveCtx.state === 'closed') liveCtx = null;
-    if (AC && !liveCtx) liveCtx = new AC();
-    if (liveCtx && liveCtx.state === 'suspended') liveCtx.resume();
-    if (liveCtx) { // 1샘플 무음 재생으로 실시간 소리도 풀어둠
-      const b = liveCtx.createBuffer(1, 1, 22050);
-      const s = liveCtx.createBufferSource();
-      s.buffer = b; s.connect(liveCtx.destination); s.start(0);
-    }
-  } catch (e) { /* 무시 */ }
+  wake(true);
 }
 
 export function isUnlocked() { return unlocked; }
 
+// 멈춘 상태에 소리를 예약하면 나중에 엉뚱한 때 울리므로, 깨어 있을 때만 울림.
+// 멈춰 있으면 깨워보고 1.5초 안에 깨어나면 그때 울리고, 못 깨우면 이번 소리는 버림.
+let waitTimer = null;
 function playLive(kind) {
-  try {
-    if (!liveCtx || !SOUNDS[kind]) return false;
-    if (liveCtx.state !== 'running') liveCtx.resume(); // suspended·interrupted(아이폰) 모두
-    SOUNDS[kind].play(liveCtx, masterChain(liveCtx), liveCtx.currentTime + 0.03);
-    return true;
-  } catch (e) { return false; }
+  if (!AC || !SOUNDS[kind]) return false;
+  const go = () => {
+    try { SOUNDS[kind].play(liveCtx, masterChain(liveCtx), liveCtx.currentTime + 0.03); return true; } catch (e) { return false; }
+  };
+  if (liveCtx && liveCtx.state === 'running') return go();
+  wake(false);
+  if (liveCtx && liveCtx.state !== 'running' && liveCtx.state !== 'suspended') freshCtx(); // interrupted면 새로 만들어 봄
+  if (liveCtx && liveCtx.state === 'running') return go();
+  clearInterval(waitTimer);
+  const until = Date.now() + 1500;
+  waitTimer = setInterval(() => {
+    if (liveCtx && liveCtx.state === 'running') { clearInterval(waitTimer); go(); }
+    else if (Date.now() > until) clearInterval(waitTimer);
+    else wake(false);
+  }, 100);
+  return true;
 }
 
 let current = null;
@@ -335,9 +385,8 @@ export function trackPlaying() {
 
 // 홈 화면 앱이 뒤로 갔다 돌아오면 Web Audio가 멈춰 있을 수 있어 다시 깨움
 if (typeof document !== 'undefined') {
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && liveCtx && liveCtx.state !== 'running') {
-      try { liveCtx.resume(); } catch (e) { /* 무시 */ }
-    }
-  });
+  const back = () => { if (document.visibilityState === 'visible' && liveCtx && liveCtx.state !== 'running') wake(false); };
+  document.addEventListener('visibilitychange', back);
+  window.addEventListener('pageshow', back);
+  window.addEventListener('focus', back);
 }

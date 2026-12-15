@@ -1,9 +1,9 @@
 // 휴식 타이머: 카운트다운 · 예고음 · 종료음 · 화면 꺼짐 방지
 // 시간은 종료 시각 기준으로 계산해서, 화면이 잠깐 꺼졌다 와도 정확함
-import { playSound, stopSound, unlockAudio, prepareSounds, startRestTrack, stopRestTrack, prepareTrackSounds, setMixMode } from './sound.js';
+import { playSound, stopSound, unlockAudio, audioReady, prepareSounds, startRestTrack, stopRestTrack, prepareTrackSounds, setMixMode } from './sound.js';
 export { setMixMode };
 
-export { unlockAudio };
+export { unlockAudio, audioReady };
 
 export function prepareAllSounds(preset) {
   prepareSounds(preset);
